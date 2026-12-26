@@ -16,13 +16,13 @@
 
 ## 一、项目亮点速览
 
-- **真 Agent，不是固定流程**：Planner 根据问题类型**自主选择工具**（HTTP 500 → 日志+监控+数据库+RAG；Redis 故障 → 监控+日志+RAG），不同问题走不同工具组合。
+- **工具规划**：Planner 根据问题类型选择工具（HTTP 500 → 日志+监控+数据库+RAG；Redis 故障 → 监控+日志+RAG），不同问题走不同工具组合。
 - **双栈可降级设计**：
   - LLM：配了 DeepSeek 兼容 API 走 Function Calling；**没配则用内置规则引擎，全功能可演示**。
   - 数据库：默认 SQLite 零依赖开箱即跑；改一行配置切 PostgreSQL + pgvector。
   - 向量：默认本地哈希向量；可切换 BGE 中文语义模型。
 - **完整企业特性**：JWT + RBAC 三级权限、高风险操作人工审批（含参数签名防篡改）、审计日志、执行轨迹、SSE 实时推送。
-- **可评测**：32 个故障测试集 + 评测脚本，实测工具选择准确率 **99%**、结论关键词命中率 **85.9%**、平均响应 **70ms**。
+- **可评测**：仓库内 32 例历史记录按工具集合回放，召回率 **98.96%**，精确率 **77.60%**，完全匹配 **17/32**。详见下方口径。
 
 ## 二、5 分钟快速启动
 
@@ -110,11 +110,29 @@ opspilot-ai/
 
 ## 七、测试与评测
 
+在仓库根目录执行。离线回放只需 Python 标准库。
+
 ```bash
-# 端到端（需服务运行）
+python -m unittest discover -s tests -p test_evaluation_metrics.py -v
+python tests/evaluate.py --replay tests/eval_report.json
+```
+
+原始报告 `tests/eval_report.json` 保持不变。回放结果写入 `tests/eval_replay.json`，按案例 ID 与 `test_cases.json` 对齐。历史记录仅含去重后的工具名称和已计算的关键词分数，无法据此判断调用顺序、重复次数、参数正确性或真实模型表现。
+
+| 历史回放指标 | 结果 | 计算方法 |
+|---|---:|---|
+| 工具召回率 | 98.96% | 命中工具数 / 期望工具数，原报告标为工具选择准确率 |
+| 工具精确率 | 77.60% | 命中工具数 / 实际工具数 |
+| 工具 F1 | 83.38% | 每例计算精确率与召回率的调和平均，再取均值 |
+| 完全匹配率 | 53.13% | 17 例集合一致，另有 14 例多调、1 例漏调 |
+
+每例等权。实际和期望都为空时记满分，只有一方为空时记零。非完成状态、请求异常和缺失结果均保留在分母中，按零分计入，脚本返回非零退出码。耗时只对已完成案例取平均。关键词分数沿用历史记录，不能衡量答案事实正确性。
+
+启动后端并安装其依赖后，可运行以下检查。新评测使用本地接口，输出 `tests/eval_live.json`，如配置了真实模型可能产生费用。评测账户可通过环境变量 `OPSPILOT_USER` 和 `OPSPILOT_PASSWORD` 设置。
+
+```bash
 python tests/e2e_test.py
-# 审批安全逻辑
-cd backend && .venv/Scripts/python.exe ../tests/test_approval.py
-# Agent 评测（32 案例，生成 eval_report.json）
 python tests/evaluate.py
+cd backend
+.venv/Scripts/python.exe ../tests/test_approval.py
 ```
